@@ -3718,3 +3718,28 @@ body:has(.login-layout) .page {
   font-size: 14px;
   font-weight: 600;
 }
+
+/* ---------- Number fields: limits and why Next is locked ---------- */
+.field-hint,
+.field-error {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+.field-hint {
+  color: var(--muted);
+}
+.field-error {
+  color: var(--danger);
+  font-weight: 600;
+}
+.field-grid input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.wizard-reason {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}

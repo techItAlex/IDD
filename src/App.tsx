@@ -2419,6 +2419,51 @@ const steps = [
   "Experience & Tips",
   "Review & Submit",
 ];
+// Keeps only digits, at most `digits` of them, and drops leading zeros.
+const cleanDigits = (v: unknown, digits: number) =>
+  String(v ?? "")
+    .replace(/\D/g, "")
+    .slice(0, digits)
+    .replace(/^0+(?=\d)/, "");
+// Limits for the Share a route "Route Details" step.
+const LIMITS = {
+  fare: { digits: 4, max: 9999 },
+  totalMinutes: { digits: 3, max: 999 },
+  walkingMinutes: { digits: 3, max: 999 },
+  transfers: { digits: 1, max: 9 },
+};
+function NumberField({
+  label,
+  value,
+  onChange,
+  digits,
+  hint,
+  error,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  digits: number;
+  hint: string;
+  error?: string;
+}) {
+  return (
+    <label>
+      {label}
+      <input
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        value={value}
+        aria-invalid={!!error}
+        onChange={(e) => onChange(cleanDigits(e.target.value, digits))}
+      />
+      <small className={error ? "field-error" : "field-hint"}>
+        {error || hint}
+      </small>
+    </label>
+  );
+}
 function Wizard() {
   const loc = useLocation(),
     nav = useNavigate(),
@@ -2434,17 +2479,42 @@ function Wizard() {
   const update = (key: string, v: any) => store.setWizard({ ...d, [key]: v });
   const go = (n: number) =>
     nav("/contribute/" + ["basic", "details", "experience", "review"][n]);
-  const valid =
+  // A draft saved earlier may hold numbers that are now out of range: trim them once.
+  useEffect(() => {
+    const fixed: Record<string, string> = {};
+    (Object.keys(LIMITS) as (keyof typeof LIMITS)[]).forEach((k) => {
+      if (d[k] !== undefined && d[k] !== "")
+        fixed[k] = cleanDigits(d[k], LIMITS[k].digits);
+    });
+    if (Object.keys(fixed).some((k) => fixed[k] !== String(d[k])))
+      store.setWizard({ ...d, ...fixed });
+  }, []);
+  const walkTooLong =
+    d.walkingMinutes !== undefined &&
+    d.walkingMinutes !== "" &&
+    d.totalMinutes !== undefined &&
+    Number(d.walkingMinutes) > Number(d.totalMinutes);
+  const blockReason =
     idx === 0
-      ? !!d.origin && !!d.destination
+      ? !d.origin || !d.destination
+        ? "Enter both a starting point and a destination to continue."
+        : ""
       : idx === 1
-        ? Number(d.fare) >= 0 &&
-          Number(d.fare) <= 9999 &&
-          Number(d.totalMinutes) > 0 &&
-          Number(d.totalMinutes) <= 600
+        ? !d.fare && d.fare !== "0"
+          ? "Enter the fare (₱0 – ₱9,999) to continue."
+          : !(Number(d.totalMinutes) >= 1)
+            ? "Enter the total time (1 – 999 minutes) to continue."
+            : walkTooLong
+              ? "Walking time can't be longer than the total time."
+              : ""
         : idx === 2
-          ? !!d.modes?.length && (!d.mapUrl?.trim() || !!safeUrl(d.mapUrl))
-          : true;
+          ? !d.modes?.length
+            ? "Choose at least one way you travelled (mode of transport)."
+            : d.mapUrl?.trim() && !safeUrl(d.mapUrl)
+              ? "Fix the map link to continue."
+              : ""
+          : "";
+  const valid = !blockReason;
   const submit = () => {
     const route: Route = {
       id: "u" + Date.now(),
@@ -2530,38 +2600,39 @@ function Wizard() {
           )}
           {idx === 1 && (
             <div className="field-grid">
-              <label>
-                Fare (₱)
-                <input
-                  type="number"
-                  value={d.fare || ""}
-                  onChange={(e) => update("fare", e.target.value)}
-                />
-              </label>
-              <label>
-                Total estimated time (min)
-                <input
-                  type="number"
-                  value={d.totalMinutes || ""}
-                  onChange={(e) => update("totalMinutes", e.target.value)}
-                />
-              </label>
-              <label>
-                Walking time (min)
-                <input
-                  type="number"
-                  value={d.walkingMinutes || ""}
-                  onChange={(e) => update("walkingMinutes", e.target.value)}
-                />
-              </label>
-              <label>
-                Transfers
-                <input
-                  type="number"
-                  value={d.transfers || 0}
-                  onChange={(e) => update("transfers", e.target.value)}
-                />
-              </label>
+              <NumberField
+                label="Fare (₱)"
+                digits={LIMITS.fare.digits}
+                value={d.fare ?? ""}
+                onChange={(v) => update("fare", v)}
+                hint="Up to 4 digits (₱0 – ₱9,999)"
+              />
+              <NumberField
+                label="Total estimated time (min)"
+                digits={LIMITS.totalMinutes.digits}
+                value={d.totalMinutes ?? ""}
+                onChange={(v) => update("totalMinutes", v)}
+                hint="Up to 3 digits (1 – 999 minutes)"
+              />
+              <NumberField
+                label="Walking time (min)"
+                digits={LIMITS.walkingMinutes.digits}
+                value={d.walkingMinutes ?? ""}
+                onChange={(v) => update("walkingMinutes", v)}
+                hint="Up to 3 digits. Can't be longer than the total time"
+                error={
+                  walkTooLong
+                    ? "Walking time can't be longer than the total time"
+                    : ""
+                }
+              />
+              <NumberField
+                label="Transfers"
+                digits={LIMITS.transfers.digits}
+                value={d.transfers ?? "0"}
+                onChange={(v) => update("transfers", v)}
+                hint="1 digit (0 – 9)"
+              />
               <label>
                 Weather exposure
                 <select
@@ -2691,6 +2762,7 @@ function Wizard() {
               {safeUrl(d.mapUrl) && <p>Map link added</p>}
             </div>
           )}
+          {blockReason && <p className="wizard-reason">{blockReason}</p>}
           <div className="wizard-controls">
             <Button
               kind="outline"
